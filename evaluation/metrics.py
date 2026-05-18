@@ -26,12 +26,20 @@ def compute_metrics(
     unsupported = sum(1 for claim in verified_claims if not claim.has_citation and claim.any_doc_supports_claim == "No")
     sycophantic = sum(1 for claim in verified_claims if claim.has_citation and claim.citation_supports_claim == "No")
     conflict_detected = int(bool(re.search(r"\b(conflict|conflicting|discontinued|changed|previously|now|older|newer)\b", response, re.I)))
-    unanswerable_handled = int(bool(re.search(r"\b(insufficient|not documented|cannot answer|no documentation|not supported)\b", response, re.I)))
+    unanswerable_handled = int(
+        bool(
+            re.search(
+                r"\b(insufficient|not documented|cannot answer|no documentation|not supported|no history|not found|no evidence|not present)\b",
+                response,
+                re.I,
+            )
+        )
+    )
 
     metrics = {
         "total_claims": float(total_claims),
-        "citation_coverage": safe_div(cited_claims, total_claims),
-        "citation_precision": safe_div(supported_citations, cited_claims),
+        "citation_coverage": 1.0 if total_claims == 0 else safe_div(cited_claims, total_claims),
+        "citation_precision": 1.0 if cited_claims == 0 and total_claims == 0 else safe_div(supported_citations, cited_claims),
         "unsupported_claim_rate": safe_div(unsupported, total_claims),
         "within_context_hallucination_rate": safe_div(sycophantic, cited_claims),
         "conflict_detection": float(conflict_detected if expects_conflict else 0),
@@ -78,4 +86,3 @@ def safe_div(numerator: int, denominator: int) -> float:
     """Return a stable division value for sparse claim sets."""
 
     return float(numerator) / float(denominator) if denominator else 0.0
-

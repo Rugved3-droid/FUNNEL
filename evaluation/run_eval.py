@@ -37,10 +37,13 @@ def run_evaluation(corpus_path: Optional[str], output_dir: str, limit: Optional[
     queries = get_queries()[:limit] if limit else get_queries()
 
     raw_path = out / "raw_outputs.jsonl"
-    rows: List[Dict[str, object]] = []
-    with raw_path.open("w", encoding="utf-8") as raw_file:
+    rows: List[Dict[str, object]] = load_existing_rows(raw_path)
+    completed = {(str(row["query_id"]), str(row["condition"])) for row in rows}
+    with raw_path.open("a", encoding="utf-8") as raw_file:
         for query in queries:
             for condition in CONDITIONS:
+                if (query.query_id, condition) in completed:
+                    continue
                 result = run_condition(condition, query.text, documents, client)
                 verified_claims = verify_response_claims(result.response, result.retrieved_docs, client)
                 metrics = compute_metrics(
@@ -64,7 +67,9 @@ def run_evaluation(corpus_path: Optional[str], output_dir: str, limit: Optional[
                     **metrics,
                 }
                 rows.append(row)
+                completed.add((query.query_id, condition))
                 raw_file.write(json.dumps(row) + "\n")
+                raw_file.flush()
 
     write_csv(rows, out / "metrics.csv")
     write_json(rows, out / "metrics.json")
@@ -73,6 +78,23 @@ def run_evaluation(corpus_path: Optional[str], output_dir: str, limit: Optional[
     write_json(aggregate(rows, "category"), out / "summary_by_category.json")
     write_csv(aggregate(rows, "category"), out / "summary_by_category.csv")
     write_json(client.call_log, out / "api_call_log.json")
+    return rows
+
+
+def load_existing_rows(path: Path) -> List[Dict[str, object]]:
+    """Load prior JSONL rows so interrupted full evaluations can resume."""
+
+    if not path.exists():
+        return []
+    rows = []
+    with path.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
     return rows
 
 

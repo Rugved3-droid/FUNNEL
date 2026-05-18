@@ -34,6 +34,7 @@ from config import (
     BM25_K1,
     EMBEDDING_BATCH_SIZE,
     EMBEDDING_MODEL,
+    EMBEDDING_MODEL_FALLBACKS,
     EMBEDDINGS_CACHE_PATH,
     RETRIEVAL_WEIGHTS,
     STAGE1_TOP_K,
@@ -47,6 +48,7 @@ STOP_WORDS = {"the", "and", "or", "a", "an", "of", "to", "is", "are", "was", "we
 DOCUMENT_EMBEDDINGS: Dict[str, List[float]] = {}
 QUERY_EMBEDDINGS: Dict[str, List[float]] = {}
 LAST_RETRIEVAL_METADATA: Dict[str, object] = {}
+ACTIVE_EMBEDDING_MODEL = EMBEDDING_MODEL
 
 
 def precompute_embeddings(
@@ -80,7 +82,7 @@ def precompute_embeddings(
         DOCUMENT_EMBEDDINGS[str(doc.get("id"))] = list(cache[key])
 
     LAST_RETRIEVAL_METADATA["precompute"] = {
-        "embedding_model": EMBEDDING_MODEL,
+        "embedding_model": ACTIVE_EMBEDDING_MODEL,
         "used_api": used_api,
         "embedded_count": embedded_count,
         "cache_path": cache_path,
@@ -137,7 +139,7 @@ def retrieve(
     result = sorted(scored, key=lambda item: float(item["score"]), reverse=True)[:top_k]
     query_tokens = estimate_tokens(query)
     LAST_RETRIEVAL_METADATA["last_query"] = {
-        "embedding_model": EMBEDDING_MODEL,
+        "embedding_model": ACTIVE_EMBEDDING_MODEL,
         "query": query,
         "corpus_doc_count": len(documents),
         "returned_doc_count": len(result),
@@ -176,7 +178,7 @@ def tokenize(text: str) -> List[str]:
 def _embed_document_batch(documents: Sequence[Dict[str, object]]) -> List[List[float]]:
     contents = [str(doc.get("text", "")) for doc in documents]
     try:
-        response = genai.embed_content(model=EMBEDDING_MODEL, content=contents, task_type="retrieval_document")
+        response = _embed_content(content=contents, task_type="retrieval_document")
         embedding = response.get("embedding", [])
         if embedding and isinstance(embedding[0], list):
             return [list(map(float, vector)) for vector in embedding]
@@ -186,9 +188,25 @@ def _embed_document_batch(documents: Sequence[Dict[str, object]]) -> List[List[f
 
 
 def _embed_text(text: str, task_type: str) -> List[float]:
-    response = genai.embed_content(model=EMBEDDING_MODEL, content=text, task_type=task_type)
+    response = _embed_content(content=text, task_type=task_type)
     embedding = response.get("embedding", [])
     return list(map(float, embedding)) if embedding else _fallback_embedding(text)
+
+
+def _embed_content(content: object, task_type: str) -> Dict[str, object]:
+    """Call Gemini embeddings, trying the paper model before current aliases."""
+
+    global ACTIVE_EMBEDDING_MODEL
+    last_error = None
+    for model in [EMBEDDING_MODEL] + EMBEDDING_MODEL_FALLBACKS:
+        try:
+            response = genai.embed_content(model=model, content=content, task_type=task_type)
+            ACTIVE_EMBEDDING_MODEL = model
+            return response
+        except Exception as exc:
+            last_error = exc
+            continue
+    raise last_error
 
 
 def _embedding_api_available() -> bool:

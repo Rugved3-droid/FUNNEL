@@ -15,6 +15,14 @@ from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
 try:
+    from config import RERANKING_MODEL, RERANKING_MODEL_FALLBACKS, SYNTHESIS_MODEL, SYNTHESIS_MODEL_FALLBACKS
+except ImportError:  # pragma: no cover
+    RERANKING_MODEL = "gemini-1.5-flash"
+    RERANKING_MODEL_FALLBACKS = []
+    SYNTHESIS_MODEL = "gemini-1.5-pro"
+    SYNTHESIS_MODEL_FALLBACKS = []
+
+try:
     import google.generativeai as genai
 except ImportError:  # pragma: no cover - exercised only before dependencies install.
     genai = None
@@ -51,14 +59,26 @@ class GeminiClient:
             return result
 
         generation_config = {"temperature": temperature}
-        llm = genai.GenerativeModel(model, generation_config=generation_config)
-        response = llm.generate_content(prompt)
+        active_model = model
+        response = None
+        last_error = None
+        for candidate_model in _model_candidates(model):
+            try:
+                llm = genai.GenerativeModel(candidate_model, generation_config=generation_config)
+                response = llm.generate_content(prompt)
+                active_model = candidate_model
+                break
+            except Exception as exc:
+                last_error = exc
+                continue
+        if response is None:
+            raise last_error
         elapsed = time.perf_counter() - started
         text = getattr(response, "text", "") or ""
         usage = getattr(response, "usage_metadata", None)
         input_tokens = int(getattr(usage, "prompt_token_count", 0) or estimate_tokens(prompt))
         output_tokens = int(getattr(usage, "candidates_token_count", 0) or estimate_tokens(text))
-        result = LLMResult(text, input_tokens, output_tokens, elapsed, model)
+        result = LLMResult(text, input_tokens, output_tokens, elapsed, active_model)
         self._log_call(result, prompt, offline=False)
         return result
 
@@ -97,6 +117,16 @@ def estimate_tokens(text: str) -> int:
     """Estimate token count when provider metadata is unavailable."""
 
     return max(1, int(len(text.split()) * 1.3))
+
+
+def _model_candidates(model: str) -> list:
+    """Return configured model followed by current Gemini aliases."""
+
+    if model == RERANKING_MODEL:
+        return [model] + RERANKING_MODEL_FALLBACKS
+    if model == SYNTHESIS_MODEL:
+        return [model] + SYNTHESIS_MODEL_FALLBACKS
+    return [model]
 
 
 COST_PER_1K_TOKENS = {

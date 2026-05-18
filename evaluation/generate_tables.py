@@ -40,7 +40,15 @@ def load_rows(path: Path) -> List[Dict[str, object]]:
     """Load JSON, JSONL, or CSV metric rows."""
 
     if path.suffix == ".jsonl":
-        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        rows = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+        return rows
     if path.suffix == ".json":
         payload = json.loads(path.read_text(encoding="utf-8"))
         return payload if isinstance(payload, list) else []
@@ -157,4 +165,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
