@@ -2,7 +2,7 @@
 
 This repository contains the core implementation of the **FUNNEL** pipeline, a specialized Retrieval-Augmented Generation (RAG) architecture designed for intelligent longitudinal reasoning within Electronic Medical Records (EMRs). 
 
-This codebase is provided as supplementary material for reproducibility in support of our MethodsX manuscript.
+This codebase is provided as supplementary material for reproducibility in support of the FUNNEL clinical RAG manuscript.
 
 ## Overview
 FUNNEL addresses the challenge of retrieving and synthesizing information from dense, years-long clinical timelines through a three-stage process:
@@ -12,12 +12,13 @@ FUNNEL addresses the challenge of retrieving and synthesizing information from d
 3.  **Stage 3: Evidence-Grounded Synthesis**: Leverages `gemini-1.5-pro` to generate a clinical answer with mandatory inline citations and automated conflict detection.
 
 ## Repository Structure
+- `config.py`: Default weights, decay rates, top-k settings, thresholds, and model names.
 - `stage1_retrieval.py`: Implementation of the unified scoring formula and temporal decay logic.
 - `stage2_reranking.py`: Relevance scoring logic using Gemini Flash.
 - `stage3_synthesis.py`: Cited answer generation and contradiction detection.
-- `config.py`: Default weights, decay rates, and threshold parameters.
 - `prompts.py`: The exact prompt templates used for reranking and synthesis.
 - `demo.py`: End-to-end demonstration script.
+- `evaluation/`: Comparative evaluation harness, query set, metrics, claim verification, and table generation.
 
 ## Setup Instructions
 
@@ -31,15 +32,39 @@ pip install -r requirements.txt
 ```
 
 ### 3. Configuration
-Export your API key as an environment variable:
+Set your API key as an environment variable.
+
+PowerShell:
+```powershell
+$env:GOOGLE_API_KEY="your-api-key-here"
+```
+
+Bash:
 ```bash
 export GOOGLE_API_KEY='your-api-key-here'
 ```
 
 ## Usage
-To run the end-to-end reproduction script:
+
+Run a single end-to-end FUNNEL example:
 ```bash
-python -m repro.demo
+python demo.py
+```
+
+Run the full 50-query x 3-condition evaluation:
+```bash
+python -m evaluation.run_eval --output-dir evaluation/results
+```
+
+Generate publication tables after evaluation:
+```bash
+python -m evaluation.generate_tables --results evaluation/results/metrics.json --output-dir evaluation/results/tables
+```
+
+For an offline smoke test without a Gemini API key, the code uses deterministic fallback embeddings and empty model responses:
+
+```bash
+python -m evaluation.run_eval --limit 1 --output-dir evaluation/results_smoke
 ```
 
 ## Input Document Format
@@ -54,6 +79,12 @@ The pipeline expects document objects (clinical events) in the following JSON-li
 }
 ```
 
+## Evaluation Conditions
+
+- **Condition A, Vanilla LLM**: full chart context, no retrieval, no citation instruction.
+- **Condition B, Prompt-Based Citation**: Stage 1 retrieval and Stage 2 reranking, followed by a simple citation prompt.
+- **Condition C, FUNNEL**: Stage 1 retrieval, Stage 2 reranking, constrained Stage 3 synthesis, unanswerable score threshold, conflict instruction, and post-generation citation validation.
+
 ## License
-MIT License. See `LICENSE.txt` for details.
+MIT License. See `LICENSE` for details.
 
